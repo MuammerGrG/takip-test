@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sipariş Takip (Test)</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:Arial,Helvetica,sans-serif;background:#f3f4f6;color:#1f2937}
+.top{height:9vh;background:#dc2626;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 2vw}
+.brand{display:flex;align-items:center;font-weight:bold;font-size:3.2vh;letter-spacing:.05em}
+.logo{width:4.5vh;height:4.5vh;border-radius:1vh;background:#fff;color:#dc2626;display:flex;align-items:center;justify-content:center;margin-right:1vw;font-size:2.6vh}
+.pill{background:#fff;color:#374151;border-radius:3vh;padding:.8vh 1.6vw;font-size:2vh;font-weight:bold}
+.pill.on{color:#15803d}
+.pill.off{color:#b91c1c}
+.clock{font-weight:bold;font-size:3vh}
+.main{display:flex;height:84vh;padding:1.5vh 1vw;gap:1vw}
+.col{background:#fff;border-radius:1.5vh;box-shadow:0 .3vh 1vh rgba(0,0,0,.08);display:flex;flex-direction:column;overflow:hidden}
+.side{flex:1}
+.center{flex:2.2}
+.head{padding:1.6vh 1.2vw;border-bottom:1px solid #eee}
+.head b{display:block;font-size:2.6vh}
+.head span{font-size:1.7vh;color:#6b7280}
+.dot{display:inline-block;width:1.4vh;height:1.4vh;border-radius:50%;margin-right:.6vw;vertical-align:middle}
+.list{padding:1.2vh 1vw;overflow:hidden;flex:1}
+.item{font-size:3.6vh;font-weight:bold;padding:1vh 1vw;margin-bottom:1vh;border-radius:1vh;background:#f9fafb}
+.prep .item{color:#b45309;background:#fffbeb}
+.called .item{color:#6b7280}
+.big{flex:1;margin:1.5vh 1vw;border-radius:1.5vh;background:#f0fdf4;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.big .empty{color:#15803d;font-weight:bold;font-size:2.4vh}
+.big .num{font-size:22vh;font-weight:bold;color:#15803d;line-height:1}
+.big .lbl{font-size:3vh;color:#15803d;font-weight:bold;margin-top:1vh}
+.others{padding:0 1vw 1.5vh;display:flex;flex-wrap:wrap;gap:.8vw}
+.others .item{font-size:3vh;color:#15803d;background:#dcfce7;margin:0}
+.flash{animation:fl 1s ease-in-out 3}
+@keyframes fl{50%{background:#bbf7d0}}
+.foot{height:7vh;display:flex;align-items:center;justify-content:space-between;padding:0 2vw;font-size:1.7vh;color:#6b7280}
+.foot b{color:#dc2626}
+#diag{font-family:monospace;font-size:1.7vh;color:#374151;max-width:70vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="brand"><div class="logo">S</div>DEMO FASTFOOD</div>
+  <div id="pill" class="pill off">&#128263; Ses kapalı · açmak için kumandada Tamam'a basın</div>
+  <div class="clock" id="clock">--:--</div>
+</div>
+<div class="main">
+  <div class="col side prep">
+    <div class="head"><b><span class="dot" style="background:#f59e0b"></span>Hazırlanıyor</b><span>Siparişiniz hazırlanıyor</span></div>
+    <div class="list" id="prep"></div>
+  </div>
+  <div class="col center">
+    <div class="head"><b><span class="dot" style="background:#16a34a"></span>Siparişiniz hazır</b><span>Lütfen tezgaha gelin</span></div>
+    <div class="big" id="big"><div class="empty">Hazır olan siparişin numarası burada görünür</div></div>
+    <div class="others" id="others"></div>
+  </div>
+  <div class="col side called">
+    <div class="head"><b><span class="dot" style="background:#9ca3af"></span>Çağrılanlar</b><span>Teslim edilen siparişler</span></div>
+    <div class="list" id="called"></div>
+  </div>
+</div>
+<div class="foot">
+  <div id="diag">Test sunucusu · bağlanılıyor...</div>
+  <div>Siparişmatik <b>TEST EKRANI</b></div>
+</div>
+
+<script>
+// Bilerek eski (ES5) JavaScript ile yazıldı: eski TV tarayıcılarında da çalışsın.
+var lastSeq = 0;
+var firstLoad = true;
+var unlocked = false;
+var audioEl = null;
+var ctx = null;
+
+function $(id){ return document.getElementById(id); }
+
+function diag(msg){
+  var t = new Date();
+  var hh = ("0"+t.getHours()).slice(-2)+":"+("0"+t.getMinutes()).slice(-2)+":"+("0"+t.getSeconds()).slice(-2);
+  $("diag").textContent = hh + " · " + msg;
+  try {
+    var x = new XMLHttpRequest();
+    x.open("POST", "/api/log", true);
+    x.setRequestHeader("Content-Type", "text/plain;charset=UTF-8");
+    x.send(msg);
+  } catch(e) {}
+}
+
+window.onerror = function(m, s, l){ diag("JS HATA: " + m + " (satır " + l + ")"); };
+
+function setPill(){
+  var p = $("pill");
+  if (unlocked){ p.className = "pill on"; p.innerHTML = "&#128266; Ses açık"; }
+  else { p.className = "pill off"; p.innerHTML = "&#128263; Ses kapalı · açmak için kumandada Tamam'a basın"; }
+}
+
+// Tamam / tıklama ile sesin kilidini aç.
+function unlock(){
+  if (!audioEl){ audioEl = new Audio("/ding.mp3"); audioEl.preload = "auto"; }
+  var C = window.AudioContext || window.webkitAudioContext;
+  if (C && !ctx){ try { ctx = new C(); } catch(e) { diag("AudioContext oluşturulamadı: " + e.message); } }
+  if (ctx && ctx.resume){ try { ctx.resume(); } catch(e) {} }
+
+  // Kullanıcı etkileşimi içinde sesi bir kere çal: tarayıcı bundan sonra izin verir.
+  audioEl.currentTime = 0;
+  var p = audioEl.play();
+  if (p && p.then){
+    p.then(function(){
+      unlocked = true; setPill();
+      diag("Ses kilidi açıldı (MP3 test sesi çalındı). WebAudio durumu: " + (ctx ? ctx.state : "yok"));
+    }, function(e){
+      diag("Kilit açma başarısız: MP3 play() reddedildi -> " + e.name + ": " + e.message);
+      // MP3 olmadıysa WebAudio ile dene
+      if (ctx){ beepWA("kilit"); unlocked = (ctx.state === "running"); setPill(); }
+    });
+  } else {
+    unlocked = true; setPill();
+    diag("Ses kilidi açıldı (eski play API).");
+  }
+}
+
+document.addEventListener("keydown", function(e){
+  // 13 = Tamam/Enter
+  if (e.keyCode === 13){ unlock(); }
+});
+document.addEventListener("click", function(){ unlock(); });
+
+function beepWA(tag){
+  if (!ctx){ diag("[" + tag + "] WebAudio yok"); return; }
+  try {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; g.gain.value = 0.4;
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.5);
+    diag("[" + tag + "] WebAudio bip çalındı, durum: " + ctx.state);
+  } catch(e){ diag("[" + tag + "] WebAudio HATA: " + e.message); }
+}
+
+// Sipariş hazır olunca çalan ses.
+function playDing(number){
+  if (!unlocked){ diag("#" + number + " hazır AMA ses kilitli (önce Tamam'a basın)"); }
+  if (!audioEl){ audioEl = new Audio("/ding.mp3"); }
+  try {
+    audioEl.currentTime = 0;
+    var p = audioEl.play();
+    if (p && p.then){
+      p.then(function(){ diag("#" + number + " hazır · MP3 sesi çalındı ✔"); },
+             function(e){ diag("#" + number + " hazır · MP3 REDDEDİLDİ (" + e.name + ") → WebAudio deneniyor"); beepWA("#" + number); });
+    } else {
+      diag("#" + number + " hazır · MP3 play() çağrıldı");
+    }
+  } catch(e){ diag("#" + number + " MP3 HATA: " + e.message); beepWA("#" + number); }
+}
+
+function fillList(id, arr){
+  var el = $(id), html = "";
+  for (var i = 0; i < arr.length; i++){ html += '<div class="item">#' + esc(arr[i]) + '</div>'; }
+  el.innerHTML = html;
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]; }); }
+
+function render(d){
+  fillList("prep", d.preparing);
+  fillList("called", d.called);
+  var big = $("big");
+  if (d.ready.length){
+    big.innerHTML = '<div class="num">' + esc(d.ready[0]) + '</div><div class="lbl">numaralı sipariş hazır</div>';
+  } else {
+    big.innerHTML = '<div class="empty">Hazır olan siparişin numarası burada görünür</div>';
+  }
+  var oh = "";
+  for (var i = 1; i < d.ready.length; i++){ oh += '<div class="item">#' + esc(d.ready[i]) + '</div>'; }
+  $("others").innerHTML = oh;
+}
+
+function poll(){
+  var x = new XMLHttpRequest();
+  x.open("GET", "/api/poll?" + (firstLoad ? "" : "since=" + lastSeq + "&") + "t=" + new Date().getTime(), true);
+  x.timeout = 30000;
+  x.onload = function(){
+    if (x.status === 200){
+      var d;
+      try { d = JSON.parse(x.responseText); } catch(e){ diag("Sunucu yanıtı okunamadı"); setTimeout(poll, 2000); return; }
+      if (firstLoad){
+        firstLoad = false; lastSeq = d.seq; render(d);
+        diag("Sunucuya bağlandı. Tamam'a basıp sesi açın.");
+      } else if (d.seq > lastSeq){
+        lastSeq = d.seq; render(d);
+        if (d.event === "ready"){
+          var b = $("big"); b.className = "big"; void b.offsetWidth; b.className = "big flash";
+          playDing(d.number);
+        }
+      }
+      setTimeout(poll, 50);
+    } else { diag("Sunucu hatası: " + x.status); setTimeout(poll, 2000); }
+  };
+  x.onerror = function(){ diag("Sunucuya ulaşılamıyor, tekrar deneniyor..."); setTimeout(poll, 2000); };
+  x.ontimeout = function(){ setTimeout(poll, 50); };
+  x.send();
+}
+
+function tick(){
+  var t = new Date();
+  $("clock").textContent = ("0"+t.getHours()).slice(-2) + ":" + ("0"+t.getMinutes()).slice(-2);
+}
+setInterval(tick, 1000); tick();
+setPill();
+poll();
+</script>
+</body>
+</html>

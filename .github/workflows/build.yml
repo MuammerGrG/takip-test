@@ -1,0 +1,36 @@
+name: Windows exe
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Derle
+        run: cargo build --release
+      - name: Paketle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/takip-test.exe dist/
+          Copy-Item README.md dist/
+          Compress-Archive -Path dist/* -DestinationPath takip-test-windows.zip -Force
+      - name: Artifact olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: takip-test-windows
+          path: dist/
+      - name: Release (son sürüm)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Son sürüm
+          files: |
+            takip-test-windows.zip
+            target/release/takip-test.exe

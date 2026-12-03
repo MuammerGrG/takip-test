@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Test Paneli · Sipariş Takip</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f3f4f6;color:#1f2937}
+.top{background:#dc2626;color:#fff;padding:14px 24px;font-weight:bold;font-size:20px}
+.wrap{max-width:1100px;margin:20px auto;padding:0 16px}
+.card{background:#fff;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,.08);padding:18px;margin-bottom:16px}
+h2{margin:0 0 12px;font-size:18px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input{font-size:22px;padding:10px;width:160px;border:2px solid #d1d5db;border-radius:8px}
+button{font-size:16px;padding:12px 16px;border:0;border-radius:8px;cursor:pointer;color:#fff;font-weight:bold}
+.b-add{background:#f59e0b}.b-ready{background:#16a34a}.b-done{background:#6b7280}.b-clear{background:#991b1b}.b-rnd{background:#2563eb}
+.cols{display:flex;gap:16px}
+.cols .card{flex:1}
+.chip{display:inline-block;margin:4px;padding:8px 12px;border-radius:8px;font-weight:bold;cursor:pointer;font-size:18px}
+.c-prep{background:#fffbeb;color:#b45309}.c-ready{background:#dcfce7;color:#15803d}.c-done{background:#f3f4f6;color:#6b7280}
+.hint{color:#6b7280;font-size:13px;margin-top:8px}
+#logs{font-family:monospace;font-size:14px;background:#111;color:#d1fae5;border-radius:8px;padding:12px;height:220px;overflow:auto;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="top">Siparişmatik · Ses Testi Paneli (bilgisayar)</div>
+<div class="wrap">
+  <div class="card">
+    <h2>Sipariş numarası</h2>
+    <div class="row">
+      <input id="num" placeholder="Örn. 42" autofocus>
+      <button class="b-rnd" onclick="rnd()">Rastgele</button>
+      <button class="b-add" onclick="act('add')">Hazırlanıyor'a ekle</button>
+      <button class="b-ready" onclick="act('ready')">HAZIR (ses çalar)</button>
+      <button class="b-done" onclick="act('done')">Çağrıldı</button>
+      <button class="b-clear" onclick="act('clear')">Ekranı temizle</button>
+    </div>
+    <div class="hint">Enter = HAZIR. Aşağıdaki numaralara tıklayınca bir sonraki aşamaya geçer (Hazırlanıyor → Hazır → Çağrıldı).</div>
+  </div>
+
+  <div class="cols">
+    <div class="card"><h2>Hazırlanıyor</h2><div id="prep"></div></div>
+    <div class="card"><h2>Hazır</h2><div id="ready"></div></div>
+    <div class="card"><h2>Çağrılanlar</h2><div id="called"></div></div>
+  </div>
+
+  <div class="card">
+    <h2>TV'den gelen ses raporları</h2>
+    <div id="logs">Henüz kayıt yok. TV'de /tv sayfasını açıp Tamam'a basın.</div>
+  </div>
+</div>
+
+<script>
+var lastSeq = -1;
+function $(id){ return document.getElementById(id); }
+function rnd(){ $("num").value = Math.floor(100 + Math.random() * 900); }
+
+function act(type, number){
+  var n = number || $("num").value.trim();
+  if (type !== "clear" && !n){ rnd(); n = $("num").value; }
+  var x = new XMLHttpRequest();
+  x.open("POST", "/api/action", true);
+  x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+  x.send("type=" + encodeURIComponent(type) + "&number=" + encodeURIComponent(n));
+  if (!number){ $("num").value = ""; $("num").focus(); }
+}
+
+$("num").addEventListener("keydown", function(e){ if (e.keyCode === 13) act("ready"); });
+
+function chips(id, arr, cls, next){
+  var h = "";
+  for (var i = 0; i < arr.length; i++){
+    h += '<span class="chip ' + cls + '" onclick="act(\'' + next + '\',\'' + arr[i].replace(/'/g, "") + '\')">#' + arr[i] + '</span>';
+  }
+  $(id).innerHTML = h || '<span class="hint">boş</span>';
+}
+
+function poll(){
+  var x = new XMLHttpRequest();
+  x.open("GET", "/api/poll?" + (lastSeq < 0 ? "" : "since=" + lastSeq + "&") + "t=" + Date.now(), true);
+  x.onload = function(){
+    try {
+      var d = JSON.parse(x.responseText);
+      lastSeq = d.seq;
+      chips("prep", d.preparing, "c-prep", "ready");
+      chips("ready", d.ready, "c-ready", "done");
+      chips("called", d.called, "c-done", "add");
+    } catch(e) {}
+    setTimeout(poll, 50);
+  };
+  x.onerror = function(){ setTimeout(poll, 2000); };
+  x.send();
+}
+
+function logs(){
+  var x = new XMLHttpRequest();
+  x.open("GET", "/api/logs?t=" + Date.now(), true);
+  x.onload = function(){
+    try {
+      var a = JSON.parse(x.responseText);
+      if (a.length){ var el = $("logs"); el.textContent = a.join("\n"); el.scrollTop = el.scrollHeight; }
+    } catch(e) {}
+  };
+  x.send();
+}
+setInterval(logs, 1500);
+poll();
+</script>
+</body>
+</html>
